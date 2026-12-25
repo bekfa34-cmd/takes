@@ -26,7 +26,7 @@ async function startCamera() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
       facingMode: prefs.front ? 'user' : 'environment',
-      width: { ideal: long }, height: { ideal: long * 9 / 16 }, frameRate: { ideal: 30 } } });
+      width: { ideal: long }, height: { ideal: long * 9 / 16 }, frameRate: { ideal: 24 } } });
   } catch (e) {
     say(e.name === 'NotAllowedError' ? 'Camera access is off. Allow it for this site, then reopen.' : 'The camera couldn’t start.');
     return;

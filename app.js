@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const prefs = Object.assign({ countdown: 10, beeps: true, front: true, quality: '1080', from: 0, sync: 80 },
+const prefs = Object.assign({ countdown: 10, beeps: true, front: true, quality: '1080', fps: 24, crop: 'full', look: 'natural', bright: 0, from: 0, sync: 80 },
   JSON.parse(localStorage.getItem('takes.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('takes.prefs', JSON.stringify(prefs));
 const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -19,23 +19,131 @@ async function tx(store, mode, work) {
 
 let stream, audio, song, take, previewNode, lock, takes = [];
 
+let flash = false, panel = '', opening = 0;
+const cam = $('cam'), view = $('view');
+const render = makeRenderer(view);
+// Untouched camera when nothing is changed (best quality); through the canvas for a crop, look or brightness.
+const processed = () => !!render && (prefs.crop !== 'full' || prefs.look !== 'natural' || prefs.bright !== 0);
+const track = () => stream?.getVideoTracks()[0];
+const caps = () => track()?.getCapabilities?.() || {};
+
 async function startCamera() {
+  const mine = ++opening;
   stream?.getTracks().forEach(t => t.stop());
   stream = null; $('rec').disabled = true; say('Starting the camera');
   const long = prefs.quality === '2160' ? 3840 : 1920;
+  let next;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+    next = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
       facingMode: prefs.front ? 'user' : 'environment',
-      width: { ideal: long }, height: { ideal: long * 9 / 16 }, frameRate: { ideal: 24 } } });
+      width: { ideal: long }, height: { ideal: long * 9 / 16 }, frameRate: { ideal: prefs.fps } } });
   } catch (e) {
-    say(e.name === 'NotAllowedError' ? 'Camera access is off. Allow it for this site, then reopen.' : 'The camera couldn’t start.');
+    if (mine === opening) say(e.name === 'NotAllowedError' ? 'Camera access is off. Allow it for this site, then reopen.' : 'The camera couldn’t start.');
     return;
   }
-  $('cam').srcObject = stream; $('cam').classList.toggle('front', prefs.front);
-  $('cam').play().catch(() => {});
+  if (mine !== opening) return next.getTracks().forEach(t => t.stop());
+  stream = next; cam.srcObject = stream;
+  cam.play().catch(() => {});
   $('rec').disabled = false; say('Ready');
+  light(); paintView(); tools();
 }
-$('cam').onresize = () => { if (!take && $('cam').videoWidth) say(`${$('cam').videoWidth} × ${$('cam').videoHeight}`); };
+function paintView() {
+  const on = processed();
+  view.hidden = !on; cam.style.opacity = on ? 0 : 1;
+  cam.classList.toggle('front', prefs.front); view.classList.toggle('front', prefs.front);
+  info();
+}
+function info() {
+  if (take || !cam.videoWidth) return;
+  const c = processed() ? view : null, fps = Math.round(track()?.getSettings().frameRate || prefs.fps);
+  say(`${c ? c.width : cam.videoWidth} × ${c ? c.height : cam.videoHeight} · ${fps} fps`);
+}
+cam.onresize = () => setTimeout(info, 100);
+let drawn = -1;
+(function frame() {
+  if (processed() && cam.currentTime !== drawn) {
+    drawn = cam.currentTime;
+    render(cam, prefs.crop, prefs.look, prefs.bright, !!take);
+  }
+  requestAnimationFrame(frame);
+})();
+const redraw = () => { drawn = -1; savePrefs(); paintView(); setTimeout(info, 150); };
+
+// Flash: the real light on the back camera if Safari offers it, otherwise the screen turns into a soft light.
+function light() {
+  if (caps().torch) track().applyConstraints({ advanced: [{ torch: flash }] }).catch(() => {});
+  document.body.classList.toggle('flash', flash && !caps().torch);
+}
+
+function choices(options, get, set) {
+  const el = document.createElement('div'); el.className = 'choices';
+  const paint = () => el.replaceChildren(...options.map(([value, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.className = get() === value ? 'on' : '';
+    b.onclick = () => { if (get() === value) return; set(value); savePrefs(); paint(); tools(); };
+    return b;
+  }));
+  paint();
+  return el;
+}
+function slider(name, min, max, step, value, input) {
+  const label = document.createElement('label'), r = document.createElement('input');
+  r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = value;
+  r.oninput = () => input(+r.value);
+  label.append(name, r);
+  return label;
+}
+// Only what this phone's camera really lets a web page change gets a slider.
+const MANUAL = [['zoom', 'Zoom'], ['exposureCompensation', 'Exposure'], ['iso', 'ISO', 'exposureMode'], ['exposureTime', 'Shutter', 'exposureMode'],
+  ['colorTemperature', 'White balance', 'whiteBalanceMode'], ['focusDistance', 'Focus', 'focusMode']];
+function adjust() {
+  const can = caps(), now = track()?.getSettings() || {};
+  const rows = [
+    choices([['1080', 'HD'], ['2160', '4K']], () => prefs.quality, v => { prefs.quality = v; startCamera(); }),
+    choices([24, 30, 60].map(n => [n, n + ' fps']), () => prefs.fps, v => { prefs.fps = v; startCamera(); }),
+    slider('Brightness', -1, 1, .05, prefs.bright, v => { prefs.bright = v; redraw(); }),
+  ];
+  for (const [key, name, mode] of MANUAL) {
+    const c = can[key];
+    if (!c || !(c.max > c.min)) continue;
+    const max = key === 'zoom' ? Math.min(c.max, 10) : c.max;
+    rows.push(slider(name, c.min, max, c.step || (max - c.min) / 100, now[key] ?? c.min, v => {
+      const set = { [key]: v };
+      if (mode && can[mode]?.includes('manual')) set[mode] = 'manual';
+      track()?.applyConstraints({ advanced: [set] }).catch(() => {});
+    }));
+  }
+  const auto = document.createElement('button'); auto.className = 'pill'; auto.textContent = 'Back to auto';
+  auto.onclick = () => { prefs.bright = 0; redraw(); startCamera(); };
+  rows.push(auto);
+  return rows;
+}
+const PANELS = {
+  crop: () => [choices(CROPS, () => prefs.crop, v => { prefs.crop = v; redraw(); })],
+  look: () => [choices(Object.entries(LOOKS).map(([k, v]) => [k, v[0]]), () => prefs.look, v => { prefs.look = v; redraw(); })],
+  adjust,
+  timer: () => [choices([3, 5, 10, 30].map(n => [n, n + ' s']), () => prefs.countdown, v => { prefs.countdown = v; })],
+};
+function showPanel(name) {
+  panel = name;
+  $('panel').replaceChildren(...(name ? PANELS[name]() : []));
+  tools();
+}
+function tools() {
+  const button = (name, value, act, on) => {
+    const b = document.createElement('button'), small = document.createElement('small');
+    small.textContent = name; b.append(value, small); b.className = on ? 'on' : ''; b.onclick = act;
+    return b;
+  };
+  const opener = (key, name, value) => button(name, value, () => showPanel(panel === key ? '' : key), panel === key);
+  $('tools').replaceChildren(
+    button('Camera', prefs.front ? 'Front' : 'Back', () => { prefs.front = !prefs.front; savePrefs(); showPanel(''); startCamera(); }),
+    button('Flash', flash ? 'On' : 'Off', () => { flash = !flash; light(); tools(); }, flash),
+    opener('crop', 'Crop', CROPS.find(c => c[0] === prefs.crop)?.[1] || 'Full'),
+    opener('look', 'Look', (LOOKS[prefs.look] || LOOKS.natural)[0]),
+    opener('adjust', 'Adjust', prefs.quality === '2160' ? '4K' : 'HD'),
+    opener('timer', 'Timer', prefs.countdown + ' s'));
+}
+cam.onloadedmetadata = () => { if (panel === 'adjust') showPanel('adjust'); };
 
 // Sound. Must first be called from a tap.
 function sound() {
@@ -57,18 +165,22 @@ function showSong() {
 }
 function stopPreview() { try { previewNode?.stop(); } catch {} previewNode = null; $('preview').textContent = 'Play'; }
 
-$('pick').onchange = async () => {
-  const f = $('pick').files[0]; $('pick').value = '';
-  if (!f) return;
+async function useSong(name, blob) {
   stopPreview(); say('Loading your song');
   try {
-    const next = { name: f.name.replace(/\.[^.]+$/, ''), blob: f };
-    next.buffer = await sound().decodeAudioData(await f.arrayBuffer());
-    song = next; prefs.from = 0; savePrefs(); showSong(); say('Ready');
-    await tx('kv', 'readwrite', s => s.put({ name: song.name, blob: f }, 'song'));
+    const next = { name, blob };
+    next.buffer = await sound().decodeAudioData(await blob.arrayBuffer());
+    song = next; prefs.from = 0; savePrefs(); showSong(); say('Ready'); info();
+    await tx('kv', 'readwrite', s => s.put({ name, blob }, 'song'));
   } catch { say('That song couldn’t be opened. Try an MP3, WAV or M4A file.'); }
+}
+$('pick').onchange = () => {
+  const f = $('pick').files[0]; $('pick').value = '';
+  if (f) useSong(f.name.replace(/\.[^.]+$/, ''), f);
 };
-$('song').onclick = $('change').onclick = () => { $('settings').close(); sound(); $('pick').click(); };
+$('song').onclick = $('change').onclick = () => { $('settings').close(); sound(); $('source').showModal(); };
+$('fromFiles').onclick = () => { $('source').close(); sound(); $('pick').click(); };
+$('fromVault').onclick = () => { $('source').close(); sound(); openVault(); };
 $('preview').onclick = async () => {
   if (previewNode) return stopPreview();
   sound();
@@ -88,7 +200,7 @@ function beep(at, high) {
 async function begin() {
   if (take || !stream) return;
   if (!song && !confirm('Record without music?')) return;
-  stopPreview(); sound();
+  stopPreview(); sound(); showPanel('');
   const t = take = { nodes: [], chunks: [], keep: false };
   document.body.classList.add('busy'); $('over').classList.add('show'); $('time').textContent = ''; $('stop').textContent = 'Cancel';
   navigator.wakeLock?.request('screen').then(l => { lock = l; }, () => {});
@@ -105,14 +217,17 @@ async function begin() {
       const from = Math.min(prefs.from, Math.max(0, buffer.duration - 1));
       const src = audio.createBufferSource(); src.buffer = buffer;
       // What is heard leaves the speaker a moment late, so the copy in the file is held back to match.
-      const delay = audio.createDelay(1); delay.delayTime.value = (audio.outputLatency || 0) + prefs.sync / 1000;
+      const delay = audio.createDelay(1); // The canvas adds about a frame of picture delay.
+      delay.delayTime.value = (audio.outputLatency || 0) + prefs.sync / 1000 + (processed() ? 1 / prefs.fps : 0);
       src.connect(audio.destination); src.connect(delay).connect(out);
       src.start(zero, from); t.nodes.push(src);
       t.length = buffer.duration - from;
     }
     const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
-    t.recorder = new MediaRecorder(new MediaStream([...stream.getVideoTracks(), ...out.stream.getAudioTracks()]),
-      { mimeType: type, videoBitsPerSecond: prefs.quality === '2160' ? 40e6 : 16e6, audioBitsPerSecond: 256000 });
+    const picture = processed() ? (t.canvas = view.captureStream(prefs.fps).getVideoTracks()[0]) : track();
+    const big = Math.max(cam.videoWidth, cam.videoHeight) > 2000;
+    t.recorder = new MediaRecorder(new MediaStream([picture, ...out.stream.getAudioTracks()]),
+      { mimeType: type, videoBitsPerSecond: big ? 50e6 : 20e6, audioBitsPerSecond: 256000 });
     t.recorder.ondataavailable = e => { if (e.data.size) t.chunks.push(e.data); };
     t.recorder.onstop = () => finish(t);
     t.recorder.onerror = () => { say('The camera stopped. Try again.'); stop(); };
@@ -143,7 +258,7 @@ function stop() {
 }
 function reset(t) {
   if (take !== t) return;
-  take = null; document.body.classList.remove('busy'); $('over').classList.remove('show'); $('count').textContent = '';
+  take = null; t.canvas?.stop(); drawn = -1; document.body.classList.remove('busy'); $('over').classList.remove('show'); $('count').textContent = '';
   lock?.release().catch(() => {});
 }
 async function finish(t) {
@@ -187,27 +302,15 @@ function draw() {
   if (!takes.length) $('list').textContent = 'Your takes will show up here.';
 }
 
-function choices(el, options, get, set) {
-  const paint = () => el.replaceChildren(...options.map(([value, label]) => {
-    const b = document.createElement('button'); b.textContent = label; b.className = get() === value ? 'on' : '';
-    b.onclick = () => { if (get() === value) return; set(value); savePrefs(); paint(); };
-    return b;
-  }));
-  paint();
-}
-choices($('lens'), [[true, 'Front'], [false, 'Back']], () => prefs.front, v => { prefs.front = v; startCamera(); });
-choices($('countdown'), [3, 5, 10, 30].map(n => [n, n + ' s']), () => prefs.countdown, v => { prefs.countdown = v; });
-
 $('rec').onclick = begin;
 $('stop').onclick = stop;
 $('openTakes').onclick = () => { stopPreview(); draw(); $('takes').showModal(); };
 $('openSettings').onclick = () => {
   stopPreview();
-  $('quality').value = prefs.quality; $('beeps').checked = prefs.beeps; $('from').value = prefs.from;
+  $('beeps').checked = prefs.beeps; $('from').value = prefs.from;
   $('sync').value = prefs.sync; $('syncOut').textContent = prefs.sync + ' ms';
   $('settings').showModal();
 };
-$('quality').onchange = () => { prefs.quality = $('quality').value; savePrefs(); startCamera(); };
 $('beeps').onchange = () => { prefs.beeps = $('beeps').checked; savePrefs(); };
 $('from').oninput = () => { prefs.from = Math.max(0, +$('from').value || 0); savePrefs(); showSong(); };
 $('sync').oninput = () => { prefs.sync = +$('sync').value; $('syncOut').textContent = prefs.sync + ' ms'; savePrefs(); };
@@ -228,5 +331,5 @@ document.addEventListener('visibilitychange', () => {
   showSong(); count();
   navigator.storage?.persist?.();
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  startCamera();
+  tools(); startCamera();
 })();

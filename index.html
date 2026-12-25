@@ -21,8 +21,22 @@ main{display:flex;flex-direction:column;gap:12px;height:100dvh;padding:calc(env(
 #title{font-weight:700;font-size:20px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dim{opacity:.7;font-size:14px}
 #stage{flex:1;min-height:0;position:relative;background:#000;border-radius:6px;overflow:hidden}
-#cam{width:100%;height:100%;object-fit:contain}
-#cam.front{transform:scaleX(-1)}
+#cam,#view{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#stage .front{transform:scaleX(-1)}
+[hidden]{display:none!important}
+#panel{position:absolute;left:8px;right:8px;bottom:8px;max-height:calc(100% - 16px);overflow:auto;background:#1b1414e6;border-radius:8px;padding:6px 10px;z-index:1}
+#panel:empty{display:none}
+#panel .choices{margin:4px 0}
+#tools{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+#tools button{background:#53393A8c;border-radius:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;font-weight:700;min-height:48px}
+#tools small{font-size:11px;font-weight:400;opacity:.7}
+#tools button.on{background:var(--pink);color:var(--ink)}
+body.flash{background:#fff4e8;color:var(--ink)}
+body.flash #panel{color:var(--paper)}
+body.flash #tools button{color:var(--paper);background:var(--brown)}
+body.flash #tools button.on{background:var(--pink);color:var(--ink)}
+body.flash main{padding-left:34px;padding-right:34px}
+body.flash .over .dim,body.flash #time{color:var(--paper)}
 .choices{display:flex;gap:2px;background:#53393A8c;border-radius:5px}
 .choices button{flex:1;border-radius:5px}
 .choices button.on{background:var(--pink);color:var(--ink);font-weight:700}
@@ -33,7 +47,7 @@ main{display:flex;flex-direction:column;gap:12px;height:100dvh;padding:calc(env(
 body.busy .quiet{visibility:hidden}
 .over{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 12px);z-index:2}
 .over.show{display:flex}
-#count{font-size:min(60vw,300px);font-weight:700;font-variant-numeric:tabular-nums;margin:auto}
+#count{text-shadow:0 2px 24px #000;color:var(--paper);font-size:min(60vw,300px);font-weight:700;font-variant-numeric:tabular-nums;margin:auto}
 #time{background:#0E0A0Ab3;border-radius:5px;padding:6px 12px;font-weight:700;font-size:22px;font-variant-numeric:tabular-nums}
 #time:empty{visibility:hidden}
 #stop{width:100%;max-width:360px;min-height:68px;border-radius:6px;background:var(--pink);color:var(--ink);font-weight:700;font-size:24px;margin-top:auto}
@@ -44,6 +58,19 @@ label{display:flex;justify-content:space-between;align-items:center;gap:12px;min
 select{background:var(--brown);border:0;border-radius:5px;padding:8px}
 input[type=range]{flex:1;accent-color:var(--pink)}
 .pill{background:var(--brown);border-radius:6px;padding:0 16px}
+.field{width:100%;background:var(--brown);border:0;border-radius:5px;padding:10px;margin-bottom:8px;font-size:16px}
+a{color:var(--pink)}
+h3{margin:14px 0 4px;font-size:14px;opacity:.7}
+.track{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;align-items:center;border-top:1px solid #53393A}
+#source .pill{width:100%;min-height:56px;margin-bottom:8px}
+@media (orientation:landscape){
+  main{display:grid;grid-template-columns:1fr 340px;grid-template-rows:auto auto 1fr auto;column-gap:12px;row-gap:8px;padding-left:calc(env(safe-area-inset-left) + 10px);padding-right:calc(env(safe-area-inset-right) + 10px)}
+  #stage{grid-column:1;grid-row:1/-1}
+  #songRow{grid-column:2;grid-row:1}
+  #status{grid-column:2;grid-row:2}
+  #tools{grid-column:2;grid-row:3;align-self:center;grid-template-columns:repeat(3,1fr)}
+  #bottom{grid-column:2;grid-row:4}
+}
 .take{border-top:1px solid #53393A;padding:12px 0}
 .take video{width:100%;max-height:50dvh;background:#000;border-radius:6px}
 .take div{display:flex;gap:8px;margin-top:8px;align-items:center}
@@ -54,10 +81,9 @@ input[type=range]{flex:1;accent-color:var(--pink)}
     <button id="song"><span id="title">Choose a song</span><span class="dim" id="detail">Tap to add your music</span></button>
     <button id="preview" class="pill" hidden>Play</button>
   </div>
-  <div id="stage"><video id="cam" autoplay muted playsinline></video></div>
+  <div id="stage"><video id="cam" autoplay muted playsinline></video><canvas id="view" hidden></canvas><div id="panel" class="quiet"></div></div>
   <div class="dim quiet" id="status" role="status">Starting the camera</div>
-  <div class="choices quiet" id="lens"></div>
-  <div class="choices quiet" id="countdown"></div>
+  <div class="quiet" id="tools"></div>
   <div id="bottom" class="quiet">
     <button class="corner" id="openTakes">Takes</button>
     <button id="rec" aria-label="Start countdown" disabled><i></i></button>
@@ -66,14 +92,17 @@ input[type=range]{flex:1;accent-color:var(--pink)}
 </main>
 <div class="over" id="over"><div id="time"></div><div id="count"></div><button id="stop">Stop</button></div>
 <input type="file" id="pick" accept="audio/*,.mp3,.wav,.m4a,.aif,.aiff" hidden>
+<dialog id="source"><h2>Choose a song <button data-close>Done</button></h2><button class="pill" id="fromVault">From Vault</button><button class="pill" id="fromFiles">From Files</button></dialog>
+<dialog id="vault"><h2>Vault <button data-close>Done</button></h2><div id="vaultBody"></div></dialog>
 <dialog id="takes"><h2>Takes <button data-close>Done</button></h2><div id="list"></div></dialog>
 <dialog id="settings"><h2>Settings <button data-close>Done</button></h2>
-  <label>Quality <select id="quality"><option value="1080">1080p</option><option value="2160">4K</option></select></label>
   <label>Countdown beeps <input type="checkbox" id="beeps"></label>
   <label>Start the song at <span><input id="from" type="number" min="0" step="1" inputmode="numeric" style="width:70px;background:var(--brown);border:0;border-radius:5px;padding:8px"> s</span></label>
   <label>Sync <input type="range" id="sync" min="0" max="500" step="10"><span id="syncOut"></span></label>
   <p class="dim">If the song comes before your lips in a take, raise Sync. If it comes after, lower it. Bluetooth headphones need more.</p>
   <button class="pill" id="change">Choose a different song</button>
 </dialog>
+<script src="look.js"></script>
+<script src="vault.js"></script>
 <script src="app.js"></script>
 </html>

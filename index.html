@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0E0A0A">
+<title>Takes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--pink:#C1798D;--brown:#53393A;--paper:#F2E9E4;--ink:#0E0A0A}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--ink);color:var(--paper);font:16px "Babel Sans",-apple-system,system-ui,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;min-height:44px}
+button:disabled{opacity:.4}
+main{display:flex;flex-direction:column;gap:12px;height:100dvh;padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 8px)}
+#song{text-align:left;width:100%}
+#songRow{display:flex;gap:12px;align-items:center}
+#title{font-weight:700;font-size:20px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dim{opacity:.7;font-size:14px}
+#stage{flex:1;min-height:0;position:relative;background:#000;border-radius:6px;overflow:hidden}
+#cam{width:100%;height:100%;object-fit:contain}
+#cam.front{transform:scaleX(-1)}
+.choices{display:flex;gap:2px;background:#53393A8c;border-radius:5px}
+.choices button{flex:1;border-radius:5px}
+.choices button.on{background:var(--pink);color:var(--ink);font-weight:700}
+#bottom{display:flex;justify-content:space-between;align-items:center}
+.corner{width:80px}
+#rec{width:78px;height:78px;border-radius:50%;border:4px solid var(--paper);padding:5px}
+#rec i{display:block;width:100%;height:100%;border-radius:50%;background:var(--pink)}
+body.busy .quiet{visibility:hidden}
+.over{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 12px);z-index:2}
+.over.show{display:flex}
+#count{font-size:min(60vw,300px);font-weight:700;font-variant-numeric:tabular-nums;margin:auto}
+#time{background:#0E0A0Ab3;border-radius:5px;padding:6px 12px;font-weight:700;font-size:22px;font-variant-numeric:tabular-nums}
+#time:empty{visibility:hidden}
+#stop{width:100%;max-width:360px;min-height:68px;border-radius:6px;background:var(--pink);color:var(--ink);font-weight:700;font-size:24px;margin-top:auto}
+dialog{width:100%;max-width:100%;max-height:85dvh;margin:auto 0 0;border:0;border-radius:14px 14px 0 0;background:#1b1414;color:var(--paper);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);overflow:auto}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 12px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+select{background:var(--brown);border:0;border-radius:5px;padding:8px}
+input[type=range]{flex:1;accent-color:var(--pink)}
+.pill{background:var(--brown);border-radius:6px;padding:0 16px}
+.take{border-top:1px solid #53393A;padding:12px 0}
+.take video{width:100%;max-height:50dvh;background:#000;border-radius:6px}
+.take div{display:flex;gap:8px;margin-top:8px;align-items:center}
+.take span{flex:1}
+</style>
+<main>
+  <div id="songRow" class="quiet">
+    <button id="song"><span id="title">Choose a song</span><span class="dim" id="detail">Tap to add your music</span></button>
+    <button id="preview" class="pill" hidden>Play</button>
+  </div>
+  <div id="stage"><video id="cam" autoplay muted playsinline></video></div>
+  <div class="dim quiet" id="status" role="status">Starting the camera</div>
+  <div class="choices quiet" id="lens"></div>
+  <div class="choices quiet" id="countdown"></div>
+  <div id="bottom" class="quiet">
+    <button class="corner" id="openTakes">Takes</button>
+    <button id="rec" aria-label="Start countdown" disabled><i></i></button>
+    <button class="corner" id="openSettings">Settings</button>
+  </div>
+</main>
+<div class="over" id="over"><div id="time"></div><div id="count"></div><button id="stop">Stop</button></div>
+<input type="file" id="pick" accept="audio/*,.mp3,.wav,.m4a,.aif,.aiff" hidden>
+<dialog id="takes"><h2>Takes <button data-close>Done</button></h2><div id="list"></div></dialog>
+<dialog id="settings"><h2>Settings <button data-close>Done</button></h2>
+  <label>Quality <select id="quality"><option value="1080">1080p</option><option value="2160">4K</option></select></label>
+  <label>Countdown beeps <input type="checkbox" id="beeps"></label>
+  <label>Start the song at <span><input id="from" type="number" min="0" step="1" inputmode="numeric" style="width:70px;background:var(--brown);border:0;border-radius:5px;padding:8px"> s</span></label>
+  <label>Sync <input type="range" id="sync" min="0" max="500" step="10"><span id="syncOut"></span></label>
+  <p class="dim">If the song comes before your lips in a take, raise Sync. If it comes after, lower it. Bluetooth headphones need more.</p>
+  <button class="pill" id="change">Choose a different song</button>
+</dialog>
+<script src="app.js"></script>
+</html>

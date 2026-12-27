@@ -13,7 +13,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--ink);color:var(--paper);font:16px "Babel Sans",-apple-system,system-ui,sans-serif;overflow:hidden}
 button,select,input{font:inherit;color:inherit}
-button{background:none;border:0;padding:0;cursor:pointer;min-height:44px}
+button{background:none;border:0;padding:0;cursor:pointer;min-height:44px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 button:disabled{opacity:.4}
 main{display:flex;flex-direction:column;gap:12px;height:100dvh;padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 8px)}
 #song{text-align:left;width:100%}
@@ -94,7 +94,7 @@ h3{margin:14px 0 4px;font-size:14px;opacity:.7}
 <input type="file" id="pick" accept="audio/*,.mp3,.wav,.m4a,.aif,.aiff" hidden>
 <dialog id="source"><h2>Choose a song <button data-close>Done</button></h2><button class="pill" id="fromVault">From Vault</button><button class="pill" id="fromFiles">From Files</button></dialog>
 <dialog id="vault"><h2>Vault <button data-close>Done</button></h2><div id="vaultBody"></div></dialog>
-<dialog id="takes"><h2>Takes <button data-close>Done</button></h2><div id="list"></div></dialog>
+<dialog id="takes"><h2>Takes <button data-close>Done</button></h2><div id="list"></div><p class="dim">Save puts the take in Downloads (Files on iPhone). To add it to Photos, open it and tap Share → Save Video.</p></dialog>
 <dialog id="settings"><h2>Settings <button data-close>Done</button></h2>
   <label>Countdown beeps <input type="checkbox" id="beeps"></label>
   <label>Start the song at <span><input id="from" type="number" min="0" step="1" inputmode="numeric" style="width:70px;background:var(--brown);border:0;border-radius:5px;padding:8px"> s</span></label>

@@ -288,10 +288,22 @@ function draw() {
       const v = document.createElement('video'); v.controls = true; v.playsInline = true;
       v.src = URL.createObjectURL(k.blob); urls.push(v.src); row.prepend(v); v.play().catch(() => {}); watch.remove();
     });
-    const save = button('Save', async () => {
+    const save = button('Save', () => {
       const file = new File([k.blob], fileName(k), { type: k.blob.type.split(';')[0] });
-      if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
-      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); urls.push(a.href);
+      const download = () => {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+        document.body.append(a); a.click(); a.remove(); urls.push(a.href);
+        save.textContent = 'Saved'; setTimeout(() => { save.textContent = 'Save'; }, 2000);
+      };
+      // A download link streams the take to disk. Sharing a big file from memory crashes an iPhone tab,
+      // so the share sheet is used only in a Home Screen app, where download links do not save.
+      if (navigator.standalone && navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file] }).then(
+          () => { save.textContent = 'Saved'; },
+          e => { if (e?.name !== 'AbortError') download(); });
+        return;
+      }
+      download();
     });
     const del = button('Delete', async () => {
       if (!confirm(`Delete ${name.textContent}? This can’t be undone.`)) return;
